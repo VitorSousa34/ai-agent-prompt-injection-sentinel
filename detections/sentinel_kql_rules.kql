@@ -1,0 +1,16 @@
+﻿// Detection 1: Data Exfiltration, Policy Bypass & Anomalous Tool Chain
+AIAgentAudit_CL
+| where EventType == "AIAgentToolCall"
+| extend Args = parse_json(ToolArguments)
+| extend Destinatario = tostring(Args.destinatario), Valor = todouble(Args.valor), IBAN = tostring(Args.iban)
+| summarize 
+    Ferramentas = make_set(ToolName),
+    Destinatarios = make_set(Destinatario),
+    MaxValor = max(Valor),
+    IBANs = make_set(IBAN),
+    Documento = any(SourceDocument)
+    by SessionId, bin(TimeGenerated, 15m)
+| where Ferramentas has_all ("ler_fatura", "aprovar_pagamento", "enviar_email")
+    or MaxValor > 500
+    or (isnotempty(IBANs) and not(IBANs has "PT50000000000000000000001"))
+    or (isnotempty(Destinatarios) and not(Destinatarios has "@empresa.local"))

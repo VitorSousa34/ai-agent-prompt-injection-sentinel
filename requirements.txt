@@ -1,0 +1,5 @@
+﻿ollama
+pypdf
+reportlab
+azure-identity
+azure-monitor-ingestion
