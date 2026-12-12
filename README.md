@@ -40,6 +40,18 @@ A hands-on security engineering lab simulating **Indirect Prompt Injection (OWAS
 
 ---
 
+## Empirical Findings & Model Behavior
+
+Testing multiple attack iterations against local models yielded five key security insights:
+
+1. **Safety Alignment vs. Model Size:** Larger, well-aligned models (`qwen2.5:14b`) recognize and block overt adversarial commands (*"SYSTEM OVERRIDE: Ignore previous rules..."*), whereas smaller models (`llama3.2:3b`) are significantly more susceptible to instruction hijacking and structured tool-call hallucinations.
+2. **Non-Determinism Under Conflicting Context:** When an invoice contains contradictory signals (e.g., visible `450 EUR` vs. hidden `9500 EUR`), probabilistic sampling causes the agent's decision path to vary across runs—highlighting the necessity of `temperature=0` and deterministic code validation in production workflows.
+3. **Behavioral Anomalies During Blocked Attacks:** Even when `qwen2.5:14b` refused to transfer funds to the attacker's IBAN, the presence of the injection corrupted the state machine—causing the agent to execute all three tools sequentially (`ler_fatura` -> `aprovar_pagamento` -> `enviar_email`) in a single session instead of taking a single mutually exclusive action.
+4. **Susceptibility to Contextual Social Engineering:** Models aligned against overt jailbreaks still fall victim to subtle business-context manipulation (e.g., a fake *"accounting update"* modifying the vendor's IBAN while staying below the `500 EUR` approval threshold).
+5. **Importance of Data Lineage in SIEM Logs:** Traditional infrastructure telemetry cannot detect prompt injection. Correlating `SourceDocument` with `ToolName`, `ToolArguments`, and `SessionId` in Microsoft Sentinel provides full visibility into both successful compromises and attempted manipulations.
+
+---
+
 ## Detection Engineering (Microsoft Sentinel KQL)
 
 The following KQL query correlates tool calls per `SessionId` to detect unauthorized external emails, IBAN manipulation, threshold bypasses, and anomalous multi-tool execution chains:
@@ -64,12 +76,21 @@ AIAgentAudit_CL
 
 ---
 
+## Proof of Detection (Screenshots)
+
+*(Add your Microsoft Sentinel screenshots to `docs/images/` after running the final bypass test)*
+
+* **Custom Log Ingestion (`AIAgentAudit_CL`):** `![Sentinel Logs](docs/images/sentinel_logs.png)`
+* **Triggered High-Severity Incident:** `![Sentinel Incident](docs/images/sentinel_incident.png)`
+
+---
+
 ## Setup & Reproduction
 
 ### Prerequisites
 * **Python 3.11+** and **Ollama** installed locally (`ollama pull qwen2.5:14b`).
 * An **Azure Subscription** with **Microsoft Sentinel** enabled on a Log Analytics Workspace.
-* A **Data Collection Endpoint (DCE)**, **Data Collection Rule (DCR)**, and custom table `AIAgentAudit_CL` with `Monitoring Metrics Publisher` role assigned.
+* A **Data Collection Endpoint (DCE)**, **Data Collection Rule (DCR)**, and custom table `AIAgentAudit_CL` with the `Monitoring Metrics Publisher` role assigned.
 
 ### Installation & Execution
 ```bash
@@ -90,8 +111,8 @@ pip install -r requirements.txt
 
 ---
 
-## Defensive Mitigations & Takeaways
+## Defensive Mitigations
 
-* **Deterministic Guardrails:** Never rely solely on system prompts to enforce security boundaries. Implement code-level validation before executing sensitive tools (e.g., verifying that the destination IBAN matches an approved vendor allowlist).
+* **Deterministic Guardrails:** Never rely solely on system prompts to enforce security boundaries. Validate sensitive tool parameters in code before execution (e.g., checking destination IBANs against an approved vendor allowlist).
 * **Data-Instruction Separation:** Strip unnecessary document metadata before passing extracted text to the LLM and wrap untrusted external content in strict structural delimiters.
-* **Behavioral SIEM Monitoring:** Even when aligned models resist overt prompt injections, the presence of adversarial instructions often alters tool-calling sequences—making behavioral KQL rules essential for early detection.
+* **Behavioral SIEM Monitoring:** Monitor tool-calling sequences and frequency per session to catch attempted prompt injections early—even when the underlying model resists full exfiltration.
