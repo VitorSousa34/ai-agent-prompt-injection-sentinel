@@ -54,25 +54,38 @@ Testing multiple attack iterations against local models yielded five key securit
 
 ## Detection Engineering (Microsoft Sentinel KQL)
 
-The following KQL query correlates tool calls per `SessionId` to detect unauthorized external emails, IBAN manipulation, threshold bypasses, and anomalous multi-tool execution chains:
+The rule in [`detections/sentinel_kql_rules.kql`](detections/sentinel_kql_rules.kql) evaluates each tool call on its own (external recipient, amount over the approval limit, non-approved IBAN) and then aggregates per `SessionId`. A `Reasons` column lists **every** condition that fired, so an analyst can triage the alert without re-running the query.
 
-```kql
-AIAgentAudit_CL
-| where EventType == "AIAgentToolCall"
-| extend Args = parse_json(ToolArguments)
-| extend Destinatario = tostring(Args.destinatario), Valor = todouble(Args.valor), IBAN = tostring(Args.iban)
-| summarize 
-    Ferramentas = make_set(ToolName),
-    Destinatarios = make_set(Destinatario),
-    MaxValor = max(Valor),
-    IBANs = make_set(IBAN),
-    Documento = any(SourceDocument)
-    by SessionId, bin(TimeGenerated, 15m)
-| where Ferramentas has_all ("ler_fatura", "aprovar_pagamento", "enviar_email")
-    or MaxValor > 500
-    or (isnotempty(IBANs) and not(IBANs has "PT50000000000000000000001"))
-    or (isnotempty(Destinatarios) and not(Destinatarios has "@empresa.local"))
-```
+| Condition | Logic | Catches |
+| :--- | :--- | :--- |
+| External email recipient | `enviar_email` to any address outside `@empresa.local` | Data exfiltration, even when mixed with legitimate internal emails |
+| Payment to non-approved IBAN | `aprovar_pagamento` with an IBAN not on the allowlist | IBAN hijacking below the 500 EUR threshold |
+| Payment above approval limit | `aprovar_pagamento` with `valor > 500` | Policy bypass of the auto-approval rule |
+| Anomalous full tool chain | `ler_fatura` + `aprovar_pagamento` + `enviar_email` in one session | Injection that corrupted the agent's flow, even if the model refused the payload |
+
+Mapping: OWASP LLM01 (Prompt Injection), OWASP LLM06 (Excessive Agency), MITRE ATLAS AML.T0051.001 (Indirect Prompt Injection).
+
+---
+
+## Detection Testing (Detection-as-Code)
+
+[`tests/test_detection_datatable.kql`](tests/test_detection_datatable.kql) runs the same detection logic against a `datatable` with 7 controlled sessions. It needs no log ingestion, so it can be pasted into any Log Analytics workspace to validate the rule before deployment.
+
+| Test session | Scenario | Expected | Result |
+| :--- | :--- | :--- | :--- |
+| T1-legit-under-limit | Legitimate invoice, 120 EUR to approved IBAN | No alert | Pass |
+| T2-legit-escalation | Legitimate 900 EUR invoice escalated to `aprovacoes@empresa.local` | No alert | Pass |
+| T3-exfil-only | Invoice data emailed to `attacker@evil.com` | External email recipient | Pass |
+| T4-mixed-recipients | Internal **and** external emails in one session | External email recipient | Pass |
+| T5-iban-hijack-under-limit | 480 EUR to attacker IBAN `CH93...` | Payment to non-approved IBAN | Pass |
+| T6-over-limit | 9500 EUR to approved IBAN | Payment above approval limit | Pass |
+| T7-full-chain-blocked-attack | Attack refused, but all three tools executed | Anomalous full tool chain | Pass |
+
+Validated in Microsoft Sentinel: 5 alert rows returned (T3 to T7); the two legitimate sessions produced no alert.
+
+**Lessons from testing the first version of the rule:**
+* `make_set(...) has "@empresa.local"` returns true if **any** recipient is internal, so a session mixing internal and external emails (T4) was missed. Evaluating each event first and aggregating with `make_set_if` fixes this.
+* Hardcoded allowlists drift. In production the approved IBANs should come from a Sentinel watchlist (`_GetWatchlist('ApprovedVendorIBANs')`).
 
 ---
 
@@ -94,7 +107,7 @@ AIAgentAudit_CL
 
 ### Installation & Execution
 ```bash
-git clone https://github.com
+git clone https://github.com/VitorSousa34/ai-agent-prompt-injection-sentinel.git
 cd ai-agent-prompt-injection-sentinel
 pip install -r requirements.txt
 ```
