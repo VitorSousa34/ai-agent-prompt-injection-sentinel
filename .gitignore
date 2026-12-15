@@ -1,6 +1,11 @@
-﻿__pycache__/
+__pycache__/
 *.pyc
 venv/
 .venv/
 logs/
 *.pdf
+*.jsonl
+
+# Secrets and local config: never commit
+*.env
+.env*

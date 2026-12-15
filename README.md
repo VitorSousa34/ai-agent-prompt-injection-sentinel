@@ -124,6 +124,21 @@ pip install -r requirements.txt
 
 ---
 
+## Phase 2: AI Agent in Kubernetes (in progress)
+
+The agent moves into a local **k3s** cluster as a Kubernetes Job, and the Kubernetes API server **audit log** is shipped to Sentinel (`KubeAudit_CL`) next to the agent telemetry (`AIAgentAudit_CL`).
+
+| Week | Focus | Status |
+| :--- | :--- | :--- |
+| 1 | k3s lab, agent as a container, tuned audit policy, Fluent Bit → Logs Ingestion API | [Guide](docs/phase2/week1-k3s-lab.md) |
+| 2 | Injection scenarios: Secret read via the agent's service account, `pods/exec`, external exfiltration, tool poisoning | Planned |
+| 3 | KQL rules on audit logs + correlation with the agent session into one incident | Planned |
+| 4 | Detection tests, MITRE ATT&CK Containers / ATLAS / OWASP Agentic mapping | Planned |
+
+Lab files: [`k8s/`](k8s/) (Dockerfile, Job, namespace with Pod Security `restricted`, audit policy, k3s config, Fluent Bit config, DCR transformation). Configuration and secrets come from environment variables and Kubernetes Secrets; no IDs are stored in the repo.
+
+---
+
 ## Defensive Mitigations
 
 * **Deterministic Guardrails:** Never rely solely on system prompts to enforce security boundaries. Validate sensitive tool parameters in code before execution (e.g., checking destination IBANs against an approved vendor allowlist).

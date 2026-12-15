@@ -1,0 +1,13 @@
+# k3s server configuration for the lab.
+# Installed to: /etc/rancher/k3s/config.yaml  (BEFORE installing k3s, or restart k3s after changing it)
+# Audit flags follow the k3s CIS hardening guide; rotation values are reduced for a small lab VM.
+kube-apiserver-arg:
+  - "audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log"
+  - "audit-policy-file=/var/lib/rancher/k3s/server/audit.yaml"
+  - "audit-log-maxage=7"       # days to keep rotated files on disk
+  - "audit-log-maxbackup=5"    # number of rotated files
+  - "audit-log-maxsize=50"     # MB before rotation
+
+# Not needed for this lab: saves RAM and removes audit noise
+disable:
+  - traefik

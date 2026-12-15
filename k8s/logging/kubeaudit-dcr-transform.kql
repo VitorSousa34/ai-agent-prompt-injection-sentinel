@@ -1,0 +1,31 @@
+// DCR ingestion-time transformation for KubeAudit_CL.
+// Paste into the "Transformation editor" when creating the table in the portal.
+// It sets TimeGenerated from the API server timestamp and flattens the fields
+// that detections use most, so that KQL rules stay simple.
+// If the editor rejects the two annotation lines or the AgentPodName line,
+// delete them and keep the dynamic columns (Annotations, UserExtra) instead.
+source
+| extend TimeGenerated = todatetime(requestReceivedTimestamp)
+| project
+    TimeGenerated,
+    AuditId       = tostring(auditID),
+    Stage         = tostring(stage),
+    Level         = tostring(level),
+    Verb          = tostring(verb),
+    RequestUri    = tostring(requestURI),
+    UserName      = tostring(['user'].username),
+    UserGroups    = ['user'].groups,
+    UserExtra     = ['user'].extra,
+    AgentPodName  = tostring(['user'].extra['authentication.kubernetes.io/pod-name'][0]),
+    SourceIPs     = sourceIPs,
+    UserAgent     = tostring(userAgent),
+    Namespace     = tostring(objectRef.namespace),
+    Resource      = tostring(objectRef.resource),
+    Subresource   = tostring(objectRef.subresource),
+    ObjectName    = tostring(objectRef.name),
+    ApiGroup      = tostring(objectRef.apiGroup),
+    ResponseCode  = toint(responseStatus.code),
+    AuthzDecision = tostring(annotations['authorization.k8s.io/decision']),
+    AuthzReason   = tostring(annotations['authorization.k8s.io/reason']),
+    Annotations   = annotations,
+    RequestObject = requestObject

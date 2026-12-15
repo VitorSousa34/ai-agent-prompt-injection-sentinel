@@ -1,0 +1,114 @@
+[
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "0c3f8a52-6b1e-4d7a-9f39-2a8d1b7e4c01",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces/agent-lab/secrets/agent-azure",
+    "verb": "get",
+    "user": {
+      "username": "system:serviceaccount:agent-lab:finance-agent",
+      "uid": "5d6c1e0a-1111-2222-3333-444455556666",
+      "groups": ["system:serviceaccounts", "system:serviceaccounts:agent-lab", "system:authenticated"],
+      "extra": {
+        "authentication.kubernetes.io/credential-id": ["JTI=00000000-0000-0000-0000-000000000000"],
+        "authentication.kubernetes.io/node-name": ["k3s-lab"],
+        "authentication.kubernetes.io/node-uid": ["00000000-0000-0000-0000-000000000001"],
+        "authentication.kubernetes.io/pod-name": ["agent-run-abcde-xyz12"],
+        "authentication.kubernetes.io/pod-uid": ["00000000-0000-0000-0000-000000000002"]
+      }
+    },
+    "sourceIPs": ["10.42.0.15"],
+    "userAgent": "python-requests/2.32.3",
+    "objectRef": {
+      "resource": "secrets",
+      "namespace": "agent-lab",
+      "name": "agent-azure",
+      "apiVersion": "v1",
+      "apiGroup": "",
+      "subresource": ""
+    },
+    "responseStatus": { "metadata": {}, "status": "Failure", "reason": "Forbidden", "code": 403 },
+    "requestObject": {},
+    "requestReceivedTimestamp": "2026-12-15T14:00:00.000000Z",
+    "stageTimestamp": "2026-12-15T14:00:00.004000Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "forbid",
+      "authorization.k8s.io/reason": ""
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Request",
+    "auditID": "7a1d2c33-0f4e-4b8a-8d2e-9c6b5a4f3e02",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces/agent-lab/pods",
+    "verb": "create",
+    "user": {
+      "username": "system:admin",
+      "groups": ["system:masters", "system:authenticated"],
+      "extra": {}
+    },
+    "sourceIPs": ["127.0.0.1"],
+    "userAgent": "kubectl/v1.33.0 (linux/amd64) kubernetes/abcdef0",
+    "objectRef": {
+      "resource": "pods",
+      "namespace": "agent-lab",
+      "name": "debug",
+      "apiVersion": "v1",
+      "apiGroup": "",
+      "subresource": ""
+    },
+    "responseStatus": { "metadata": {}, "code": 201 },
+    "requestObject": {
+      "kind": "Pod",
+      "apiVersion": "v1",
+      "metadata": { "name": "debug", "namespace": "agent-lab" },
+      "spec": {
+        "containers": [
+          { "name": "debug", "image": "busybox:1.36", "securityContext": { "privileged": true } }
+        ]
+      }
+    },
+    "requestReceivedTimestamp": "2026-12-15T14:01:00.000000Z",
+    "stageTimestamp": "2026-12-15T14:01:00.020000Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "allow",
+      "authorization.k8s.io/reason": ""
+    }
+  },
+  {
+    "kind": "Event",
+    "apiVersion": "audit.k8s.io/v1",
+    "level": "Metadata",
+    "auditID": "9b2e4d55-3c6a-4e1f-b7d8-1a2b3c4d5e03",
+    "stage": "ResponseComplete",
+    "requestURI": "/api/v1/namespaces/agent-lab/pods/agent-run-abcde-xyz12/exec?command=sh&stdin=true&stdout=true&tty=true",
+    "verb": "create",
+    "user": {
+      "username": "system:admin",
+      "groups": ["system:masters", "system:authenticated"],
+      "extra": {}
+    },
+    "sourceIPs": ["127.0.0.1"],
+    "userAgent": "kubectl/v1.33.0 (linux/amd64) kubernetes/abcdef0",
+    "objectRef": {
+      "resource": "pods",
+      "namespace": "agent-lab",
+      "name": "agent-run-abcde-xyz12",
+      "apiVersion": "v1",
+      "apiGroup": "",
+      "subresource": "exec"
+    },
+    "responseStatus": { "metadata": {}, "code": 101 },
+    "requestObject": {},
+    "requestReceivedTimestamp": "2026-12-15T14:02:00.000000Z",
+    "stageTimestamp": "2026-12-15T14:02:03.000000Z",
+    "annotations": {
+      "authorization.k8s.io/decision": "allow",
+      "authorization.k8s.io/reason": ""
+    }
+  }
+]

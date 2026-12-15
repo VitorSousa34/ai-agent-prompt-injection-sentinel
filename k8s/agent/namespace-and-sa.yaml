@@ -1,0 +1,21 @@
+# Namespace and identity for the finance agent.
+# Apply with: kubectl apply -f k8s/agent/namespace-and-sa.yaml
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-lab
+  labels:
+    # Pod Security Admission: block privileged / root / hostPath pods in this namespace.
+    # Week 2-3: a "privileged pod" attempt from the agent is rejected AND shows up in the audit log.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: finance-agent
+  namespace: agent-lab
+# Week 1: NO Role/RoleBinding. The agent has no Kubernetes API permissions.
+# Week 2 adds a deliberate, documented RBAC misconfiguration (read Secrets) as the attack surface.

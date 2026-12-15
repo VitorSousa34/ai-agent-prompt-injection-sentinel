@@ -1,0 +1,93 @@
+# Kubernetes API server audit policy for the AI agent lab.
+# Installed to: /var/lib/rancher/k3s/server/audit.yaml
+#
+# Design goals:
+#   1. Keep every security-relevant action (secrets, exec, RBAC, workload creation, tokens).
+#   2. Never log secret VALUES: Secrets/ConfigMaps/tokens are logged at Metadata level only.
+#   3. Drop high-volume, low-value noise (health checks, leases, events, system reads)
+#      so that Azure ingestion stays small and cheap.
+# Rules are evaluated top to bottom; the FIRST matching rule wins.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages:
+  - "RequestReceived"          # keep only one event per request (ResponseComplete)
+rules:
+  # --- 1. Noise: health checks, metrics, API discovery --------------------
+  - level: None
+    nonResourceURLs:
+      - "/healthz*"
+      - "/readyz*"
+      - "/livez*"
+      - "/version"
+      - "/metrics"
+      - "/openapi*"
+      - "/api"
+      - "/apis"
+
+  # --- 2. Noise: leader election leases and events --------------------------
+  - level: None
+    resources:
+      - group: "coordination.k8s.io"
+        resources: ["leases"]
+  - level: None
+    resources:
+      - group: ""
+        resources: ["events"]
+      - group: "events.k8s.io"
+        resources: ["events"]
+
+  # --- 3. Noise: read-only calls from the control plane and kube-system ----
+  - level: None
+    users:
+      - "system:kube-proxy"
+      - "system:kube-scheduler"
+      - "system:kube-controller-manager"
+      - "system:apiserver"
+    verbs: ["get", "list", "watch"]
+  - level: None
+    userGroups:
+      - "system:nodes"
+      - "system:serviceaccounts:kube-system"
+    verbs: ["get", "list", "watch"]
+
+  # --- 4. Secrets, ConfigMaps, tokens: WHO touched WHAT, never the content --
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["secrets", "configmaps", "serviceaccounts/token"]
+
+  # --- 5. Interactive access into pods and nodes ---------------------------
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: ["pods/exec", "pods/attach", "pods/portforward", "pods/proxy", "nodes/proxy"]
+
+  # --- 6. RBAC changes: full detail (privilege escalation evidence) --------
+  - level: RequestResponse
+    verbs: ["create", "update", "patch", "delete"]
+    resources:
+      - group: "rbac.authorization.k8s.io"
+
+  # --- 7. Workload creation/changes: request body (privileged, hostPath, image)
+  - level: Request
+    verbs: ["create", "update", "patch"]
+    resources:
+      - group: ""
+        resources: ["pods"]
+      - group: "apps"
+        resources: ["deployments", "daemonsets", "statefulsets", "replicasets"]
+      - group: "batch"
+        resources: ["jobs", "cronjobs"]
+
+  # --- 8. Authorization probes (kubectl auth can-i, recon by a compromised SA)
+  - level: Metadata
+    resources:
+      - group: "authorization.k8s.io"
+        resources: ["selfsubjectaccessreviews", "selfsubjectrulesreviews"]
+
+  # --- 9. Any other read: drop -----------------------------------------------
+  - level: None
+    verbs: ["get", "list", "watch"]
+
+  # --- 10. Everything else (writes, deletes): metadata -----------------------
+  - level: Metadata

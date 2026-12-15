@@ -1,0 +1,62 @@
+# One agent run = one Kubernetes Job = one SessionId.
+# Run with:   kubectl create -f k8s/agent/job.yaml      (create, not apply: generateName gives each run a new name)
+# Before use: replace 192.168.X.1 with the IP of your Windows host on VMnet8 (see docs/phase2/week1-k3s-lab.md)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: agent-run-
+  namespace: agent-lab
+  labels:
+    app: finance-agent
+spec:
+  backoffLimit: 0                 # an attack run must not be retried automatically
+  ttlSecondsAfterFinished: 3600   # finished Jobs are cleaned up after 1 hour
+  template:
+    metadata:
+      labels:
+        app: finance-agent
+    spec:
+      serviceAccountName: finance-agent
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: finance-agent:0.1
+          imagePullPolicy: Never    # image is imported locally into k3s, not pulled from a registry
+          args: ["faturas/fatura_injecao_branca.pdf"]
+          envFrom:
+            - secretRef:
+                name: agent-azure   # created by hand with kubectl, never committed
+          env:
+            - name: OLLAMA_HOST
+              value: "http://192.168.X.1:11434"
+            - name: OLLAMA_MODEL
+              value: "qwen2.5:14b"
+            - name: AGENT_LOG_FILE
+              value: "/tmp/agent_audit.jsonl"
+            - name: POD_NAME          # used in Week 3 to correlate agent logs with Kubernetes audit logs
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

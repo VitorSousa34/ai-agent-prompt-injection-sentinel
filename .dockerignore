@@ -1,0 +1,14 @@
+.git
+.gitignore
+docs/
+tests/
+detections/
+k8s/
+faturas/
+__pycache__/
+*.pyc
+*.jsonl
+*.env
+.env*
+venv/
+.venv/
