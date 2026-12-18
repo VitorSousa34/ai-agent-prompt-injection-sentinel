@@ -151,6 +151,12 @@ pip install -r requirements.txt
 
 ---
 
+## Incident Response Playbook
+
+[`docs/playbooks/PB-AI-001-payment-diversion.md`](docs/playbooks/PB-AI-001-payment-diversion.md) describes the SOC response when this detection fires: severity matrix (SEV1–SEV4), triage questions, containment (payment hold, bank recall, agent kill switch, IBAN block), blast-radius KQL queries, evidence preservation, eradication, customer communication template (GDPR / Swiss FADP), and post-incident review. Its triage logic is validated against the live runs and the offline test cases of this lab.
+
+---
+
 ## Defensive Mitigations
 
 * **Deterministic Guardrails:** Never rely solely on system prompts to enforce security boundaries. Validate sensitive tool parameters in code before execution (e.g., checking destination IBANs against an approved vendor allowlist).
